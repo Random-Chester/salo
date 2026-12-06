@@ -212,8 +212,6 @@ function holidayMap(holidays) {
   for (const h of holidays) map[h.date] = h;
   return map;
 }
-const injected = "dev";
-const VERSION = injected;
 function makeToken(secret, businessId, shiftId, subject, days = 14) {
   const exp = Date.now() + days * 864e5;
   const payload = `${businessId}|${shiftId}|${subject}|${exp}`;
@@ -353,6 +351,8 @@ function kvStorage(baseUrl, token) {
     }
   };
 }
+const injected = "dev";
+const VERSION = injected;
 const DATA_DIR = path.resolve(process.cwd(), "data");
 const FILE = process.env.SALO_DATA_FILE ? path.resolve(process.env.SALO_DATA_FILE) : path.join(DATA_DIR, "db.json");
 class MissingBoardStorage extends Error {
