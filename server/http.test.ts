@@ -255,6 +255,16 @@ test('the configured dev origin is allowed', async () => {
   }
 });
 
+test('a same-origin https write is allowed with no Sec-Fetch-Site header', async () => {
+  const res = await addHoliday('2099-01-09', {
+    Host: 'salo-check.vercel.app',
+    Origin: 'https://salo-check.vercel.app',
+    'X-Forwarded-Proto': 'https',
+  });
+  assert.equal(res.status, 200);
+  assert.ok(stateOf(res).holidays.some((h) => h.date === '2099-01-09'));
+});
+
 test('a cross-site Sec-Fetch-Site is refused even from a same-origin Origin', async () => {
   const res = await addHoliday('2099-01-02', { 'Sec-Fetch-Site': 'cross-site' });
   assert.equal(res.status, 403);
