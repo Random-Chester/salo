@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite';
+import { buildVersion } from './scripts/build-version.ts';
 
 /**
  * Vercel looks for functions in `api/`, but a file generated during its own deploy build is
@@ -7,6 +8,8 @@ import { defineConfig } from 'vite';
  * to resolve one of Salo's `.ts` imports itself.
  */
 export default defineConfig({
+  // A misconfigured deployment names the build that answered in its error message.
+  define: { __SALO_VERSION__: JSON.stringify(buildVersion()) },
   // api/ holds the one function: copying public/ here would add icon and manifest files.
   publicDir: false,
   build: {
