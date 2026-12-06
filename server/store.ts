@@ -10,17 +10,32 @@ const DATA_DIR = path.resolve(process.cwd(), 'data');
 /** Tests point this at a throwaway file so they never touch the owner's board. */
 const FILE = process.env.SALO_DATA_FILE ? path.resolve(process.env.SALO_DATA_FILE) : path.join(DATA_DIR, 'db.json');
 
-/**
- * A JSON file on the owner's machine; one KV key when a deployment injects an
- * Upstash-compatible REST endpoint, because a Vercel function has no durable disk.
- */
-function resolveStorage(): BoardStorage {
-  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-  return url && token ? kvStorage(url, token) : fileStorage(FILE);
+/** A deployment with nowhere durable to keep the board: refusing beats losing it. */
+export class MissingBoardStorage extends Error {
+  constructor() {
+    super(
+      'This deployment has no durable board storage: connect an Upstash Redis database to the project, set KV_REST_API_URL and KV_REST_API_TOKEN, then redeploy. Salo stopped here instead of keeping the board in a file that the next cold start would replace with demo data.'
+    );
+    this.name = 'MissingBoardStorage';
+  }
 }
 
-const storage = resolveStorage();
+/**
+ * A JSON file on the owner's machine; one KV key when the deployment injects an
+ * Upstash-compatible REST endpoint, because a Vercel function has no durable disk.
+ *
+ * Resolved per use rather than at import, so a misconfigured deployment answers its
+ * first request with a message instead of failing to load the module at all.
+ */
+export function resolveStorage(env: NodeJS.ProcessEnv = process.env): BoardStorage {
+  const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN;
+  if (url && token) return kvStorage(url, token);
+  // Vercel sets both in a function, whose only disk is the read-only deploy bundle;
+  // `vercel dev` says development and still has the owner's real disk.
+  if (env.VERCEL && env.VERCEL_ENV !== 'development') throw new MissingBoardStorage();
+  return fileStorage(FILE);
+}
 
 /** The board this process reads and writes, so a tool can check the same file without guessing. */
 export function dataFile(): string {
@@ -29,7 +44,7 @@ export function dataFile(): string {
 
 /** Whether any saved board exists, so the reset tool can refuse to seed a demo one. */
 export function boardExists(): Promise<boolean> {
-  return storage.exists();
+  return resolveStorage().exists();
 }
 
 export function uid(): string {
@@ -279,6 +294,7 @@ function parseBoard(text: string | null): { db: Db; raw: LegacyDb; text: string 
 }
 
 export async function loadDb(): Promise<Db> {
+  const storage = resolveStorage();
   const board = parseBoard(await storage.readMain());
   if (board) {
     // If normalising dropped retired fields, write the tidy board back once.
@@ -311,7 +327,7 @@ export async function loadDb(): Promise<Db> {
  * and one bad save plus a second save still leaves the board from before the bad one.
  */
 export async function saveDb(db: Db): Promise<void> {
-  await storage.save(JSON.stringify(db, null, 2));
+  await resolveStorage().save(JSON.stringify(db, null, 2));
 }
 
 /** A fresh demo board, keeping the owner's password and session key so a reset does not sign them out. */

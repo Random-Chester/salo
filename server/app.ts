@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Db, Holiday } from '../src/lib/types.ts';
-import { addHolidayToDb, loadDb, removeHolidayFromDb, resetDb, saveDb } from './store.ts';
+import { addHolidayToDb, loadDb, MissingBoardStorage, removeHolidayFromDb, resetDb, saveDb } from './store.ts';
 import * as auth from './auth.ts';
 import * as svc from './service.ts';
 import { bindAddress } from './config.ts';
@@ -654,6 +654,15 @@ function serveStatic(res: ServerResponse, pathname: string): void {
   fs.createReadStream(indexPath).pipe(res);
 }
 
+/** The status a client should see for whatever a route, a request or the board store threw. */
+function errorStatus(err: unknown): number {
+  if (err instanceof HttpError) return err.status;
+  // A board store the deployment never configured is this server's fault: a 500, not a 400.
+  if (err instanceof MissingBoardStorage) return 500;
+  if (err instanceof svc.NotFound) return 404;
+  return 400;
+}
+
 /** One request, start to finish. Exported so tests can drive it without a listener. */
 export async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
@@ -671,7 +680,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse): Promis
     serveStatic(res, pathname);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Something went wrong.';
-    const status = err instanceof HttpError ? err.status : err instanceof svc.NotFound ? 404 : 400;
+    const status = errorStatus(err);
     if (!res.headersSent) json(res, status, { error: message });
     else res.end();
   }

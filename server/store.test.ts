@@ -52,9 +52,20 @@ const legacy = {
 fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
 fs.writeFileSync(DATA_FILE, JSON.stringify(legacy, null, 2));
 
-const { loadDb, saveDb } = await import('./store.ts');
+const { loadDb, saveDb, MissingBoardStorage, resolveStorage } = await import('./store.ts');
 const BACKUP_FILE = `${DATA_FILE}.bak`;
 const BACKUP2_FILE = `${DATA_FILE}.bak2`;
+
+test('only a deployment with no board store refuses, and its message names the variables', () => {
+  assert.throws(() => resolveStorage({ VERCEL: '1' }), MissingBoardStorage);
+  assert.throws(() => resolveStorage({ VERCEL: '1', VERCEL_ENV: 'preview' }), /KV_REST_API_URL and KV_REST_API_TOKEN/);
+
+  assert.doesNotThrow(() =>
+    resolveStorage({ VERCEL: '1', KV_REST_API_URL: 'https://kv.invalid', KV_REST_API_TOKEN: 't' })
+  );
+  assert.doesNotThrow(() => resolveStorage({ VERCEL: '1', VERCEL_ENV: 'development' }), 'vercel dev keeps a disk');
+  assert.doesNotThrow(() => resolveStorage({}), 'a local run keeps the JSON file');
+});
 
 test('loading strips retired fields and leaves the real data alone', async () => {
   const store = (await loadDb()).businesses[0];

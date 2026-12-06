@@ -353,12 +353,21 @@ function kvStorage(baseUrl, token) {
 }
 const DATA_DIR = path.resolve(process.cwd(), "data");
 const FILE = process.env.SALO_DATA_FILE ? path.resolve(process.env.SALO_DATA_FILE) : path.join(DATA_DIR, "db.json");
-function resolveStorage() {
-  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
-  return url && token ? kvStorage(url, token) : fileStorage(FILE);
+class MissingBoardStorage extends Error {
+  constructor() {
+    super(
+      "This deployment has no durable board storage: connect an Upstash Redis database to the project, set KV_REST_API_URL and KV_REST_API_TOKEN, then redeploy. Salo stopped here instead of keeping the board in a file that the next cold start would replace with demo data."
+    );
+    this.name = "MissingBoardStorage";
+  }
 }
-const storage = resolveStorage();
+function resolveStorage(env = process.env) {
+  const url = env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN;
+  if (url && token) return kvStorage(url, token);
+  if (env.VERCEL && env.VERCEL_ENV !== "development") throw new MissingBoardStorage();
+  return fileStorage(FILE);
+}
 function uid() {
   return crypto.randomUUID();
 }
@@ -569,6 +578,7 @@ function parseBoard(text2) {
   }
 }
 async function loadDb() {
+  const storage = resolveStorage();
   const board = parseBoard(await storage.readMain());
   if (board) {
     if (JSON.stringify(board.db) !== JSON.stringify(board.raw)) await saveDb(board.db);
@@ -589,7 +599,7 @@ async function loadDb() {
   return db2;
 }
 async function saveDb(db2) {
-  await storage.save(JSON.stringify(db2, null, 2));
+  await resolveStorage().save(JSON.stringify(db2, null, 2));
 }
 async function resetDb(previous) {
   const db2 = demoDb();
@@ -2161,6 +2171,12 @@ function serveStatic(res, pathname) {
   res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
   fs.createReadStream(indexPath).pipe(res);
 }
+function errorStatus(err) {
+  if (err instanceof HttpError) return err.status;
+  if (err instanceof MissingBoardStorage) return 500;
+  if (err instanceof NotFound) return 404;
+  return 400;
+}
 async function handler(req, res) {
   try {
     if (!hostAllowed(req)) {
@@ -2177,7 +2193,7 @@ async function handler(req, res) {
     serveStatic(res, pathname);
   } catch (err) {
     const message = err instanceof Error ? err.message : "Something went wrong.";
-    const status = err instanceof HttpError ? err.status : err instanceof NotFound ? 404 : 400;
+    const status = errorStatus(err);
     if (!res.headersSent) json(res, status, { error: message });
     else res.end();
   }
