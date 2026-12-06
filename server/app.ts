@@ -169,14 +169,14 @@ function tokenWriteWaitMs(req: IncomingMessage): number {
   return Math.ceil((1 - tokens) / REFILL_PER_MS);
 }
 
-/** A Host header or URL host split into a lowercase bare name and its port. */
+/** A Host header or URL host split into a lowercase bare name and its port, if it has one. */
 function splitHost(value: string): { name: string; port: string } {
   const lower = value.toLowerCase();
   const ipv6 = lower.match(/^\[([^\]]+)\](?::(\d+))?$/);
-  if (ipv6) return { name: ipv6[1], port: ipv6[2] ?? '80' };
-  if (!lower.includes(':')) return { name: lower, port: '80' };
+  if (ipv6) return { name: ipv6[1], port: ipv6[2] ?? '' };
+  if (!lower.includes(':')) return { name: lower, port: '' };
   const at = lower.lastIndexOf(':');
-  return { name: lower.slice(0, at), port: lower.slice(at + 1) || '80' };
+  return { name: lower.slice(0, at), port: lower.slice(at + 1) };
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1']);
@@ -199,10 +199,14 @@ for (const name of [process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCE
   if (name) allowedHosts.add(splitHost(name).name);
 }
 
-/** `name|port`, with localhost/127.0.0.1/[::1] folded together but ports kept apart. */
-function hostKey(value: string): string {
+/**
+ * `name|port`, with localhost/127.0.0.1/[::1] folded together but ports kept apart.
+ * A Host header leaves the port out when it is the connection's own, and over https that
+ * is 443; calling it 80 is what refused `https://x` writes sent with `Host: x`.
+ */
+function hostKey(value: string, secure: boolean): string {
   const { name, port } = splitHost(value);
-  return `${LOOPBACK.has(name) ? 'loopback' : name}|${port}`;
+  return `${LOOPBACK.has(name) ? 'loopback' : name}|${port || (secure ? '443' : '80')}`;
 }
 
 /**
@@ -220,16 +224,17 @@ function hostAllowed(req: IncomingMessage): boolean {
 
 function originKey(url: URL): string {
   const port = url.port || (url.protocol === 'https:' ? '443' : '80');
-  return hostKey(`${url.hostname}:${port}`);
+  return hostKey(`${url.hostname}:${port}`, url.protocol === 'https:');
 }
 
 /**
  * Allowed writers: this server's own origin, plus SALO_PUBLIC_URL (the dev web origin).
  * Another local dev server on a different port is a different origin and is refused.
  */
-function isAllowedOrigin(origin: URL, hostHeader: string | undefined): boolean {
+function isAllowedOrigin(origin: URL, req: IncomingMessage): boolean {
   const allowed = new Set<string>();
-  if (hostHeader) allowed.add(hostKey(hostHeader));
+  const hostHeader = req.headers.host;
+  if (hostHeader) allowed.add(hostKey(hostHeader, isSecureRequest(req)));
 
   const configured = process.env.SALO_PUBLIC_URL;
   if (configured) {
@@ -253,7 +258,7 @@ function isCrossSite(req: IncomingMessage): boolean {
   if (!origin) return false;
 
   try {
-    return !isAllowedOrigin(new URL(origin), req.headers.host);
+    return !isAllowedOrigin(new URL(origin), req);
   } catch {
     return true;
   }
@@ -360,7 +365,11 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string):
   let db = await ready();
   const method = req.method ?? 'GET';
   if (WRITE_METHODS.has(method)) {
-    if (isCrossSite(req)) return json(res, 403, { error: 'This request came from another site.' });
+    if (isCrossSite(req)) {
+      // The one trace of a refused write on a deploy: name the origin and the host it saw.
+      console.warn(`[salo] refused a write from ${req.headers.origin ?? 'no origin'} for ${req.headers.host ?? 'no host'}`);
+      return json(res, 403, { error: 'This request came from another site.' });
+    }
     if (!(await hasJsonBody(req))) return json(res, 415, { error: 'These requests must be JSON.' });
   }
   const parts = pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
