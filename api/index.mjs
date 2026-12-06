@@ -1794,10 +1794,10 @@ function tokenWriteWaitMs(req) {
 function splitHost(value) {
   const lower = value.toLowerCase();
   const ipv6 = lower.match(/^\[([^\]]+)\](?::(\d+))?$/);
-  if (ipv6) return { name: ipv6[1], port: ipv6[2] ?? "80" };
-  if (!lower.includes(":")) return { name: lower, port: "80" };
+  if (ipv6) return { name: ipv6[1], port: ipv6[2] ?? "" };
+  if (!lower.includes(":")) return { name: lower, port: "" };
   const at = lower.lastIndexOf(":");
-  return { name: lower.slice(0, at), port: lower.slice(at + 1) || "80" };
+  return { name: lower.slice(0, at), port: lower.slice(at + 1) };
 }
 const LOOPBACK = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "::1"]);
 const listenName = splitHost(bindAddress().host).name;
@@ -1813,9 +1813,9 @@ if (process.env.SALO_PUBLIC_URL) {
 for (const name of [process.env.VERCEL_PROJECT_PRODUCTION_URL, process.env.VERCEL_URL]) {
   if (name) allowedHosts.add(splitHost(name).name);
 }
-function hostKey(value) {
+function hostKey(value, secure) {
   const { name, port } = splitHost(value);
-  return `${LOOPBACK.has(name) ? "loopback" : name}|${port}`;
+  return `${LOOPBACK.has(name) ? "loopback" : name}|${port || (secure ? "443" : "80")}`;
 }
 function hostAllowed(req) {
   if (!loopbackOnly) return true;
@@ -1824,11 +1824,12 @@ function hostAllowed(req) {
 }
 function originKey(url) {
   const port = url.port || (url.protocol === "https:" ? "443" : "80");
-  return hostKey(`${url.hostname}:${port}`);
+  return hostKey(`${url.hostname}:${port}`, url.protocol === "https:");
 }
-function isAllowedOrigin(origin, hostHeader) {
+function isAllowedOrigin(origin, req) {
   const allowed = /* @__PURE__ */ new Set();
-  if (hostHeader) allowed.add(hostKey(hostHeader));
+  const hostHeader = req.headers.host;
+  if (hostHeader) allowed.add(hostKey(hostHeader, isSecureRequest(req)));
   const configured = process.env.SALO_PUBLIC_URL;
   if (configured) {
     try {
@@ -1844,7 +1845,7 @@ function isCrossSite(req) {
   const origin = req.headers.origin;
   if (!origin) return false;
   try {
-    return !isAllowedOrigin(new URL(origin), req.headers.host);
+    return !isAllowedOrigin(new URL(origin), req);
   } catch {
     return true;
   }
@@ -1920,7 +1921,10 @@ async function api(req, res, pathname) {
   let db2 = await ready();
   const method = req.method ?? "GET";
   if (WRITE_METHODS.has(method)) {
-    if (isCrossSite(req)) return json(res, 403, { error: "This request came from another site." });
+    if (isCrossSite(req)) {
+      console.warn(`[salo] refused a write from ${req.headers.origin ?? "no origin"} for ${req.headers.host ?? "no host"}`);
+      return json(res, 403, { error: "This request came from another site." });
+    }
     if (!await hasJsonBody(req)) return json(res, 415, { error: "These requests must be JSON." });
   }
   const parts = pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean);
