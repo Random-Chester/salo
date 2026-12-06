@@ -14,7 +14,7 @@ const FILE = process.env.SALO_DATA_FILE ? path.resolve(process.env.SALO_DATA_FIL
 export class MissingBoardStorage extends Error {
   constructor() {
     super(
-      'This deployment has no durable board storage: connect an Upstash Redis database to the project, set KV_REST_API_URL and KV_REST_API_TOKEN, then redeploy. Salo stopped here instead of keeping the board in a file that the next cold start would replace with demo data.'
+      'This deployment has no durable board storage: connect an Upstash Redis database to the project, set KV_REST_API_URL and KV_REST_API_TOKEN, then redeploy. Salo stopped here instead of keeping the board in a file that the next cold start would replace with demo data. (build dev)'
     );
     this.name = 'MissingBoardStorage';
   }
