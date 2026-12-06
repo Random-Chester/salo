@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './lib/api.ts';
 import type { AuthStatus, State } from './lib/types.ts';
 import { t } from './lib/i18n.ts';
+import { VERSION } from './lib/version.ts';
 import { AppCtx, go, Logo, Toast, useRoute } from './ui.tsx';
 import Home from './screens/Home.tsx';
 import Setup from './screens/Setup.tsx';
@@ -180,25 +181,28 @@ export default function App() {
               </span>
             </span>
           </div>
-          {state.businesses.length > 0 && (
-            <select
-              className="select biz-switch"
-              aria-label={t('biz.switch')}
-              value={state.business?.id ?? state.businesses[0].id}
-              onChange={(e) => {
-                const value = e.target.value;
-                if (value === '__new__') go('/setup/new');
-                else void switchTo(value);
-              }}
-            >
-              {state.businesses.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-              <option value="__new__">+ {t('biz.new')}</option>
-            </select>
-          )}
+          <div className="topbar-right">
+            {state.businesses.length > 0 && (
+              <select
+                className="select biz-switch"
+                aria-label={t('biz.switch')}
+                value={state.business?.id ?? state.businesses[0].id}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  if (value === '__new__') go('/setup/new');
+                  else void switchTo(value);
+                }}
+              >
+                {state.businesses.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+                <option value="__new__">+ {t('biz.new')}</option>
+              </select>
+            )}
+            <span className="build-mark">{t('app.build', { v: VERSION })}</span>
+          </div>
         </div>
 
         {screen}
