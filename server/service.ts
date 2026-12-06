@@ -437,47 +437,21 @@ export function shiftDetail(db: BusinessStore, id: string): ShiftDetail {
   };
 }
 
-export interface SendResult {
-  shift: Shift;
-  sent: number;
-}
-
-export function sendOffers(db: BusinessStore, shiftId: string, opts: { onlyPending?: boolean } = {}): SendResult {
+/**
+ * Open a shift's group link: a draft or an expired shift starts taking answers, and the
+ * 45-minute window the page shows restarts. Nothing is sent anywhere — the owner copies
+ * the one group link into the chat the team already uses.
+ */
+export function openShift(db: BusinessStore, shiftId: string): ShiftDetail {
   const shift = requireShift(db, shiftId);
   if (shift.status === 'closed') throw new Error('This shift is closed.');
-  const ranked = rankCandidates(db, shift);
-  if (!ranked.length) throw new Error('Nobody is available that day.');
+  if (ANSWERED.includes(shift.status)) throw new Error('This shift already has its answer.');
 
-  let sent = 0;
-  for (const [index, candidate] of ranked.entries()) {
-    const staff = requireStaff(db, candidate.staffId);
-    let offer = db.offers.find((o) => o.shiftId === shift.id && o.staffId === staff.id);
-    if (offer && opts.onlyPending && offer.response) continue;
-    if (!offer) {
-      offer = {
-        id: uid(),
-        shiftId: shift.id,
-        staffId: staff.id,
-        rank: index + 1,
-        sentAt: null,
-        respondedAt: null,
-        response: null,
-        confirmedAt: null,
-        token: '',
-      };
-      offer.token = makeToken(db.secret, db.business.id, shift.id, staff.id);
-      db.offers.push(offer);
-    }
-    offer.rank = index + 1;
-    offer.sentAt = offer.sentAt ?? nowIso();
-    sent += 1;
-  }
-
-  if (shift.status === 'draft' || shift.status === 'expired') shift.status = 'offered';
-  // Every send is a fresh ask: the countdown the links show restarts, even mid-window.
+  shift.status = 'offered';
+  // Every opening restarts the countdown, even one asked again mid-window.
   shift.createdAt = nowIso();
   syncStatus(db, shift);
-  return { shift, sent };
+  return shiftDetail(db, shift.id);
 }
 
 export interface RespondResult {

@@ -22,7 +22,7 @@ import {
   respond,
   respondByToken,
   respondGroupByToken,
-  sendOffers,
+  openShift,
   shiftDetail,
   staffViewByToken,
   state,
@@ -144,7 +144,8 @@ test('a link keeps working after another business is made active', () => {
   const storeA = activeStore(db);
   addStaff(storeA, { name: 'Ana', mobile: '09170000000', dailyRateCentavos: 50_000 });
   const detail = createShift(storeA, { date: '2026-11-20', start: '07:00', end: '15:00', role: 'Barista' });
-  sendOffers(storeA, detail.shift.id);
+  openShift(storeA, detail.shift.id);
+  respond(storeA, detail.shift.id, storeA.staff[0].id, 'no');
   const offer = storeA.offers[0];
 
   createBusiness(db, { name: 'Carinderia B', type: 'food', headcount: 4 });
@@ -167,8 +168,8 @@ test('a staff token replayed as another business\'s link is refused', () => {
   const storeA = activeStore(db);
   addStaff(storeA, { name: 'Ana', mobile: '09170000000', dailyRateCentavos: 50_000 });
   const detail = createShift(storeA, { date: '2026-11-20', start: '07:00', end: '15:00', role: 'Barista' });
-  sendOffers(storeA, detail.shift.id);
-  const token = storeA.offers[0].token;
+  openShift(storeA, detail.shift.id);
+  const token = makeToken(storeA.secret, storeA.business.id, detail.shift.id, storeA.staff[0].id);
 
   createBusiness(db, { name: 'Carinderia B', type: 'food', headcount: 4 });
   const storeB = activeStore(db);
@@ -181,7 +182,7 @@ test('a staff token replayed as another business\'s link is refused', () => {
 
   assert.throws(() => staffViewByToken(db, forged), /invalid or has expired/);
   assert.throws(() => respondByToken(db, forged, 'yes'), /invalid or has expired/);
-  assert.equal(storeA.offers[0].response, null, 'the real answer was not recorded');
+  assert.equal(storeA.offers.length, 0, 'the real answer was not recorded');
   assert.equal(storeB.offers.length, 0, 'no offer appeared on the other business');
 });
 
@@ -189,8 +190,8 @@ test('a tampered or expired staff token gets a clean error, not a shift', () => 
   const db = wrap(testStore());
   const store = db.businesses[0];
   const detail = createShift(store, { date: '2026-11-20', start: '07:00', end: '15:00', role: 'Barista' });
-  sendOffers(store, detail.shift.id);
-  const token = store.offers[0].token;
+  openShift(store, detail.shift.id);
+  const token = makeToken(store.secret, store.business.id, detail.shift.id, store.staff[0].id);
   const [encoded, mac] = token.split('.');
   const flipped = `${encoded}.${mac.slice(0, -1)}${mac.endsWith('A') ? 'B' : 'A'}`;
 
@@ -399,25 +400,27 @@ test('a staff link resolves to that person and their take-home', () => {
   assert.equal(view.outcome, 'answered-yes');
 });
 
-test('sending creates one share link per person and texts nobody', () => {
+test('opening a shift hands out no links and texts nobody', () => {
   const db = testStore();
   const detail = createShift(db, { date: '2026-11-20', start: '07:00', end: '15:00', role: 'Barista' });
-  const result = sendOffers(db, detail.shift.id);
-  assert.equal(result.sent, 5);
-  assert.equal(db.offers.length, 5);
-  assert.equal(new Set(db.offers.map((o) => o.token)).size, 5);
-  assert.equal(db.shifts.find((s) => s.id === detail.shift.id)!.status, 'offered');
+  const opened = openShift(db, detail.shift.id);
+  assert.equal(opened.shift.status, 'offered');
+  assert.ok(opened.shift.shareToken, 'the one group link is still made');
+  assert.equal(db.offers.length, 0, 'nobody was asked for one');
+
+  // The group link is what answers now: everyone can tap their name there.
+  assert.equal(groupViewByToken(wrap(db), opened.shift.shareToken).staff.length, 5);
 });
 
-test('resend only re-links the people who have not answered', () => {
+test('opening again keeps the answers already in', () => {
   const db = testStore();
-  const detail = createShift(db, { date: '2026-11-20', start: '07:00', end: '15:00', role: 'Barista' });
-  sendOffers(db, detail.shift.id);
+  const detail = createShift(db, { date: '2026-11-20', start: '07:00', end: '15:00', role: 'Barista', slots: 2 });
+  openShift(db, detail.shift.id);
   respond(db, detail.shift.id, 's0', 'yes');
-  const again = sendOffers(db, detail.shift.id, { onlyPending: true });
-  assert.equal(again.sent, 4);
-  assert.equal(db.offers.find((o) => o.staffId === 's0')!.response, 'yes');
-  assert.equal(db.offers.length, 5);
+  const again = openShift(db, detail.shift.id);
+  assert.equal(again.shift.status, 'offered');
+  assert.equal(db.offers.length, 1, 'nobody was asked a second time');
+  assert.equal(db.offers[0].response, 'yes');
 });
 
 test('ranking respects an unavailable weekday and explains fairness', () => {
@@ -717,7 +720,7 @@ test('a second answer does not overwrite the first', () => {
 test('a late yes cannot be confirmed', () => {
   const db = testStore();
   const detail = createShift(db, { date: '2026-11-24', start: '07:00', end: '15:00', role: 'Barista' });
-  sendOffers(db, detail.shift.id);
+  openShift(db, detail.shift.id);
   respond(db, detail.shift.id, 's0', 'yes');
   const late = respond(db, detail.shift.id, 's1', 'yes');
   assert.equal(late.outcome, 'late');
@@ -730,7 +733,7 @@ test('a late yes cannot be confirmed', () => {
 test('a late yes reads as late to that person, not as confirmed', () => {
   const db = testStore();
   const detail = createShift(db, { date: '2026-11-24', start: '07:00', end: '15:00', role: 'Barista' });
-  sendOffers(db, detail.shift.id);
+  openShift(db, detail.shift.id);
   respond(db, detail.shift.id, 's0', 'yes');
   respond(db, detail.shift.id, 's1', 'yes');
   const winnerOffer = db.offers.find((o) => o.shiftId === detail.shift.id && o.staffId === 's0')!;
@@ -752,11 +755,11 @@ test('a late yes reads as late to that person, not as confirmed', () => {
 test('an expired shift reads as closed, not as scooped', () => {
   const db = testStore();
   const detail = createShift(db, { date: '2026-11-24', start: '07:00', end: '15:00', role: 'Barista' });
-  sendOffers(db, detail.shift.id);
+  openShift(db, detail.shift.id);
   detail.shift.createdAt = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
-  const offer = db.offers.find((o) => o.shiftId === detail.shift.id)!;
+  const token = makeToken(db.secret, db.business.id, detail.shift.id, 's0');
 
-  const view = staffViewByToken(wrap(db), offer.token);
+  const view = staffViewByToken(wrap(db), token);
   assert.equal(view.shift.status, 'expired');
   assert.equal(view.outcome, 'closed');
   assert.equal(view.winnerName, null);
@@ -766,40 +769,36 @@ test('an expired shift reads as closed, not as scooped', () => {
 test('an expired shift refuses the answer it is telling people is too late', () => {
   const db = testStore();
   const detail = createShift(db, { date: '2026-11-24', start: '07:00', end: '15:00', role: 'Barista' });
-  sendOffers(db, detail.shift.id);
+  openShift(db, detail.shift.id);
   detail.shift.createdAt = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
 
   const result = respond(db, detail.shift.id, 's0', 'yes');
   assert.equal(result.outcome, 'closed');
   assert.equal(detail.shift.status, 'expired');
   assert.equal(detail.shift.filledBy, null);
-  assert.equal(db.offers.find((o) => o.shiftId === detail.shift.id && o.staffId === 's0')?.response, null);
+  assert.equal(db.offers.filter((o) => o.shiftId === detail.shift.id).length, 0, 'the answer was not recorded');
 });
 
-test('resending restarts the 45-minute window instead of leaving the old countdown', () => {
+test('opening again restarts the 45-minute window instead of leaving the old countdown', () => {
   const db = testStore();
   const detail = createShift(db, { date: '2026-11-24', start: '07:00', end: '15:00', role: 'Barista', slots: 2 });
-  sendOffers(db, detail.shift.id);
-  const shift = detail.shift;
+  const shift = openShift(db, detail.shift.id).shift;
   respond(db, shift.id, 's0', 'yes');
 
-  // Resent at minute 40, with one answer in and one person still to hear back.
+  // Opened again at minute 40, with one answer in and one slot still to fill.
   const old = new Date(Date.now() - 40 * 60_000).toISOString();
   shift.createdAt = old;
-  const pending = db.offers.find((o) => o.shiftId === shift.id && o.staffId === 's1')!;
-  const firstAsk = pending.sentAt;
 
-  const res = sendOffers(db, shift.id, { onlyPending: true });
+  const res = openShift(db, shift.id);
   assert.notEqual(res.shift.createdAt, old, 'the countdown starts again');
   assert.ok(Date.now() - new Date(res.shift.createdAt).getTime() < 5_000);
   assert.equal(res.shift.status, 'offered');
   assert.equal(shiftDetail(db, shift.id).shift.status, 'offered', 'still live after the restart');
-  assert.equal(pending.sentAt, firstAsk, 'the first ask keeps its own time');
 
   // An expired shift is reopened the same way.
   shift.createdAt = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
   assert.equal(shiftDetail(db, shift.id).shift.status, 'expired');
-  const reopened = sendOffers(db, shift.id, { onlyPending: true });
+  const reopened = openShift(db, shift.id);
   assert.equal(reopened.shift.status, 'offered');
   assert.ok(Date.now() - new Date(reopened.shift.createdAt).getTime() < 5_000);
 });

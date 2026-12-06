@@ -3,10 +3,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Db, Holiday } from '../src/lib/types.ts';
-import { addHolidayToDb, loadDb, MissingBoardStorage, removeHolidayFromDb, resetDb, saveDb } from './store.ts';
+import { addHolidayToDb, loadDb, MissingBoardStorage, removeHolidayFromDb, saveDb } from './store.ts';
 import * as auth from './auth.ts';
 import * as svc from './service.ts';
 import { bindAddress } from './config.ts';
+import { VERSION } from '../src/lib/version.ts';
 
 const DIST = path.resolve(process.cwd(), 'dist');
 const MAX_BODY_BYTES = 256 * 1024;
@@ -362,13 +363,16 @@ function badPassword(res: ServerResponse, password: string): boolean {
 async function api(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
   // This request's loaded board, shadowing the module's: a failed start leaves nothing
   // half-initialised behind for the next request.
-  let db = await ready();
+  const db = await ready();
   const method = req.method ?? 'GET';
   if (WRITE_METHODS.has(method)) {
     if (isCrossSite(req)) {
-      // The one trace of a refused write on a deploy: name the origin and the host it saw.
-      console.warn(`[salo] refused a write from ${req.headers.origin ?? 'no origin'} for ${req.headers.host ?? 'no host'}`);
-      return json(res, 403, { error: 'This request came from another site.' });
+      // The one trace of a refused write on a deploy: name the origin, the host it saw and
+      // the build, so a stale function shows in the log and in the page's message.
+      const from = req.headers.origin ?? 'no origin';
+      const host = req.headers.host ?? 'no host';
+      console.warn(`[salo] refused a write from ${from} for ${host} (build ${VERSION})`);
+      return json(res, 403, { error: `This request came from another site. (build ${VERSION})` });
     }
     if (!(await hasJsonBody(req))) return json(res, 415, { error: 'These requests must be JSON.' });
   }
@@ -526,16 +530,10 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string):
       // rather than rewriting the board every five seconds while this screen polls.
       return json(res, 200, svc.shiftDetail(store(), id));
     }
-    if (method === 'POST' && parts[2] === 'offers') {
-      await readBody(req);
-      const result = svc.sendOffers(store(), id);
+    if (method === 'POST' && parts[2] === 'open') {
+      const detail = svc.openShift(store(), id);
       await persist();
-      return json(res, 200, { ...result, detail: svc.shiftDetail(store(), id) });
-    }
-    if (method === 'POST' && parts[2] === 'resend') {
-      const result = svc.sendOffers(store(), id, { onlyPending: true });
-      await persist();
-      return json(res, 200, { ...result, detail: svc.shiftDetail(store(), id) });
+      return json(res, 200, detail);
     }
     if (method === 'POST' && parts[2] === 'confirm') {
       const body = await readBody(req);
@@ -606,12 +604,6 @@ async function api(req: IncomingMessage, res: ServerResponse, pathname: string):
     return json(res, 200, { business, state: svc.state(db) });
   }
 
-  if (pathname === '/api/reset' && method === 'POST') {
-    // Keep the owner's password and session key: wiping demo data is not signing out.
-    db = await resetDb(db);
-    return json(res, 200, svc.state(db));
-  }
-
   if (pathname === '/api/logs/prune' && method === 'POST') {
     const body = await readBody(req);
     const removed = svc.deleteOldLogs(store(), Number(body.days));
@@ -677,7 +669,7 @@ export async function handler(req: IncomingMessage, res: ServerResponse): Promis
   try {
     if (!hostAllowed(req)) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
-      res.end('Forbidden host');
+      res.end(`Forbidden host (build ${VERSION})`);
       return;
     }
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);

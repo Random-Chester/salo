@@ -125,6 +125,7 @@ function addHoliday(date: string, headers: Record<string, string> = {}, body?: s
 test('a write from a foreign Origin is refused and changes nothing', async () => {
   const res = await addHoliday('2099-01-01', { Origin: 'http://evil.example' });
   assert.equal(res.status, 403);
+  assert.match(res.body, /build dev/, 'the refusal names the build that answered');
   assert.ok(!(await holidays()).includes('2099-01-01'));
 });
 
@@ -488,4 +489,43 @@ test('a JSON body that is not an object is refused', async () => {
   });
   assert.equal(res.status, 400);
   assert.match(res.body, /Could not read the request/);
+});
+
+test('opening a shift asks nobody, and an answered shift cannot be reopened', async () => {
+  const write = { 'Content-Type': 'application/json', Origin: base };
+  const created = await call('POST', '/api/shifts', {
+    headers: write,
+    body: JSON.stringify({ date: '2026-07-01', start: '09:00', end: '17:00', role: 'Barista' }),
+  });
+  assert.equal(created.status, 200);
+  const shiftId = (JSON.parse(created.body) as { shift: { id: string } }).shift.id;
+
+  const opened = await call('POST', `/api/shifts/${shiftId}/open`, { headers: write, body: '{}' });
+  assert.equal(opened.status, 200);
+  const detail = JSON.parse(opened.body) as { shift: { status: string }; groupLink: string };
+  assert.equal(detail.shift.status, 'offered');
+  assert.match(detail.groupLink, /#\/g\//, 'the one group link is on the answer');
+  const state = JSON.parse((await call('GET', '/api/state')).body) as State;
+  assert.equal(state.shifts.find((s) => s.id === shiftId)!.status, 'offered');
+
+  // Staff answer on the group link, not on a link this server sent anyone.
+  const shareToken = state.shifts.find((s) => s.id === shiftId)!.shareToken;
+  const staff = await call('POST', '/api/staff', {
+    headers: write,
+    body: JSON.stringify({ name: 'Ana', mobile: '09171234567', dailyRateCentavos: 50_000 }),
+  });
+  assert.equal(staff.status, 200);
+  const staffId = (JSON.parse(staff.body) as { staff: { id: string } }).staff.id;
+  // A forwarded address, so this answer has its own bucket after the throttle test above.
+  const answer = await call('POST', `/api/g/${shareToken}/respond`, {
+    headers: { ...write, 'X-Forwarded-For': '203.0.113.7' },
+    body: JSON.stringify({ staffId, response: 'yes' }),
+  });
+  assert.equal(answer.status, 200);
+
+  const reopened = await call('POST', `/api/shifts/${shiftId}/open`, { headers: write, body: '{}' });
+  assert.equal(reopened.status, 400);
+  assert.match(reopened.body, /already has its answer/);
+  const after = JSON.parse((await call('GET', '/api/state')).body) as State;
+  assert.equal(after.shifts.find((s) => s.id === shiftId)!.status, 'filled', 'the answer stands');
 });

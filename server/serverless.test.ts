@@ -43,5 +43,6 @@ test('a deployment with no board store answers 500 and names what it needs', asy
   const { error } = (await res.json()) as { error: string };
   assert.match(error, /no durable board storage/);
   assert.match(error, /KV_REST_API_URL and KV_REST_API_TOKEN/);
+  assert.match(error, /build dev/, 'the error names the build that answered');
   assert.equal(fs.existsSync(DATA_FILE), false, 'it refused instead of writing a file it would lose');
 });
