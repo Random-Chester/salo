@@ -72,10 +72,8 @@ export const api = {
   createShift: (body: { date: string; start: string; end: string; role: string; slots: number; note: string }) =>
     req<ShiftDetail>('/shifts', { method: 'POST', body: JSON.stringify(body) }),
   shift: (id: string) => req<ShiftDetail>(`/shifts/${id}`),
-  sendOffers: (id: string) =>
-    req<{ sent: number; detail: ShiftDetail }>(`/shifts/${id}/offers`, { method: 'POST', body: '{}' }),
-  resend: (id: string) =>
-    req<{ sent: number; detail: ShiftDetail }>(`/shifts/${id}/resend`, { method: 'POST', body: '{}' }),
+  /** Open a draft or expired shift to the group; its 45-minute window restarts. */
+  openShift: (id: string) => req<ShiftDetail>(`/shifts/${id}/open`, { method: 'POST', body: '{}' }),
   confirm: (id: string, offerId: string) =>
     req<ShiftDetail>(`/shifts/${id}/confirm`, { method: 'POST', body: JSON.stringify({ offerId }) }),
   close: (id: string) => req<ShiftDetail>(`/shifts/${id}/close`, { method: 'POST', body: '{}' }),
@@ -94,6 +92,6 @@ export const api = {
     }),
   addHoliday: (body: { date: string; name: string; kind: string }) =>
     req<{ state: State }>('/holidays', { method: 'POST', body: JSON.stringify(body) }),
-  deleteHoliday: (date: string) => req<{ state: State }>(`/holidays/${encodeURIComponent(date)}`, { method: 'DELETE' }),
-  reset: () => req<State>('/reset', { method: 'POST', body: '{}' }),
+  deleteHoliday: (date: string) =>     req<{ state: State }>(`/holidays/${encodeURIComponent(date)}`, { method: 'DELETE' }),
+
 };

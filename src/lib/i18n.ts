@@ -6,6 +6,7 @@ type Dict = Record<string, string>;
  */
 const copy: Dict = {
   'app.tagline': 'Who will cover?',
+  'app.build': 'build {v}',
   'nav.home': 'Today',
   'nav.staff': 'Staff',
   'nav.log': 'Log',
@@ -94,8 +95,9 @@ const copy: Dict = {
   'staff.deleteConfirm': 'Delete {name}?',
   'staff.inactive': 'Inactive',
   'staff.deactivate': 'Mark as inactive',
+  'staff.reactivated': 'Back on the team.',
   'staff.reactivate': 'Bring back',
-  'staff.reactivated': 'Back on the team — send a shift\'s links to offer it to them.',
+
   'staff.deactivateConfirm': 'Mark {name} as inactive? Their answers on open shifts will be withdrawn.',
   'staff.rateHint': 'Example: 520',
   'staff.mobileInvalid': 'Need a valid PH mobile: 09xx xxx xxxx',
@@ -137,8 +139,8 @@ const copy: Dict = {
   'ask.reason.role': 'Knows {role}',
   'ask.reason.shortRest': 'Under 8h rest',
   'ask.reason.newHire': 'New hire',
-  'ask.sendLinks': 'Create share links',
-  'ask.sharedNote': 'Links are made in your browser. Copy them into your group chat.',
+  'ask.open': 'Open for the group',
+  'ask.openNote': 'Then copy the group link into your chat. Nothing is sent for you.',
   'ask.noCandidates': 'Nobody is available that day. Check rest days in “Your staff”.',
   'ask.groupLink': 'Group link',
 
@@ -147,10 +149,10 @@ const copy: Dict = {
   'live.yes': 'can do it',
   'live.no': 'not available',
   'live.confirm': 'Confirm {name}',
-  'live.resend': 'Send links again',
+  'live.reopen': 'Open again',
   'live.close': 'Close',
   'live.closed': 'Closed. New answers are turned off.',
-  'live.expired': 'The 45 minutes are up. You can still send the links again.',
+  'live.expired': 'The 45 minutes are up. Open it again to take answers.',
   'live.expiresIn': 'Expires in {n} min',
   'live.filledBy': '{name} is covering',
   'live.filledByMany': '{name} are covering',
@@ -245,8 +247,6 @@ const copy: Dict = {
   'set.kind.double_special': 'Double (special)',
   'set.disclaimer': 'Salo is not payroll and not legal advice. Wage orders and proclamations change yearly; verify with DOLE/NWPC.',
   'set.rules': 'Rules version',
-  'set.reset': 'Reset demo data',
-  'set.resetConfirm': 'Delete everything and start over? This cannot be undone.',
   'set.danger': 'Danger',
 };
 
