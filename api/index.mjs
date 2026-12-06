@@ -212,6 +212,8 @@ function holidayMap(holidays) {
   for (const h of holidays) map[h.date] = h;
   return map;
 }
+const injected = "dev";
+const VERSION = injected;
 function makeToken(secret, businessId, shiftId, subject, days = 14) {
   const exp = Date.now() + days * 864e5;
   const payload = `${businessId}|${shiftId}|${subject}|${exp}`;
@@ -356,7 +358,7 @@ const FILE = process.env.SALO_DATA_FILE ? path.resolve(process.env.SALO_DATA_FIL
 class MissingBoardStorage extends Error {
   constructor() {
     super(
-      "This deployment has no durable board storage: connect an Upstash Redis database to the project, set KV_REST_API_URL and KV_REST_API_TOKEN, then redeploy. Salo stopped here instead of keeping the board in a file that the next cold start would replace with demo data."
+      `This deployment has no durable board storage: connect an Upstash Redis database to the project, set KV_REST_API_URL and KV_REST_API_TOKEN, then redeploy. Salo stopped here instead of keeping the board in a file that the next cold start would replace with demo data. (build ${VERSION})`
     );
     this.name = "MissingBoardStorage";
   }
@@ -601,13 +603,6 @@ async function loadDb() {
 async function saveDb(db2) {
   await resolveStorage().save(JSON.stringify(db2, null, 2));
 }
-async function resetDb(previous) {
-  const db2 = demoDb();
-  db2.owner = previous?.owner;
-  db2.sessionSecret = previous?.sessionSecret;
-  await saveDb(db2);
-  return db2;
-}
 function addHolidayToDb(store, holiday) {
   store.holidays = store.holidays.filter((h) => h.date !== holiday.date);
   store.holidays.push(holiday);
@@ -696,6 +691,7 @@ function addDays(date, days) {
 }
 const copy = {
   "app.tagline": "Who will cover?",
+  "app.build": "build {v}",
   "nav.home": "Today",
   "nav.staff": "Staff",
   "nav.log": "Log",
@@ -778,8 +774,8 @@ const copy = {
   "staff.deleteConfirm": "Delete {name}?",
   "staff.inactive": "Inactive",
   "staff.deactivate": "Mark as inactive",
+  "staff.reactivated": "Back on the team.",
   "staff.reactivate": "Bring back",
-  "staff.reactivated": "Back on the team — send a shift's links to offer it to them.",
   "staff.deactivateConfirm": "Mark {name} as inactive? Their answers on open shifts will be withdrawn.",
   "staff.rateHint": "Example: 520",
   "staff.mobileInvalid": "Need a valid PH mobile: 09xx xxx xxxx",
@@ -818,8 +814,8 @@ const copy = {
   "ask.reason.role": "Knows {role}",
   "ask.reason.shortRest": "Under 8h rest",
   "ask.reason.newHire": "New hire",
-  "ask.sendLinks": "Create share links",
-  "ask.sharedNote": "Links are made in your browser. Copy them into your group chat.",
+  "ask.open": "Open for the group",
+  "ask.openNote": "Then copy the group link into your chat. Nothing is sent for you.",
   "ask.noCandidates": "Nobody is available that day. Check rest days in “Your staff”.",
   "ask.groupLink": "Group link",
   "live.title": "Who has answered?",
@@ -827,10 +823,10 @@ const copy = {
   "live.yes": "can do it",
   "live.no": "not available",
   "live.confirm": "Confirm {name}",
-  "live.resend": "Send links again",
+  "live.reopen": "Open again",
   "live.close": "Close",
   "live.closed": "Closed. New answers are turned off.",
-  "live.expired": "The 45 minutes are up. You can still send the links again.",
+  "live.expired": "The 45 minutes are up. Open it again to take answers.",
   "live.expiresIn": "Expires in {n} min",
   "live.filledBy": "{name} is covering",
   "live.filledByMany": "{name} are covering",
@@ -920,8 +916,6 @@ const copy = {
   "set.kind.double_special": "Double (special)",
   "set.disclaimer": "Salo is not payroll and not legal advice. Wage orders and proclamations change yearly; verify with DOLE/NWPC.",
   "set.rules": "Rules version",
-  "set.reset": "Reset demo data",
-  "set.resetConfirm": "Delete everything and start over? This cannot be undone.",
   "set.danger": "Danger"
 };
 function t(key, vars) {
@@ -1224,39 +1218,14 @@ function shiftDetail(db2, id) {
     costPreview: priced
   };
 }
-function sendOffers(db2, shiftId, opts = {}) {
+function openShift(db2, shiftId) {
   const shift = requireShift(db2, shiftId);
   if (shift.status === "closed") throw new Error("This shift is closed.");
-  const ranked = rankCandidates(db2, shift);
-  if (!ranked.length) throw new Error("Nobody is available that day.");
-  let sent = 0;
-  for (const [index, candidate] of ranked.entries()) {
-    const staff = requireStaff(db2, candidate.staffId);
-    let offer = db2.offers.find((o) => o.shiftId === shift.id && o.staffId === staff.id);
-    if (offer && opts.onlyPending && offer.response) continue;
-    if (!offer) {
-      offer = {
-        id: uid(),
-        shiftId: shift.id,
-        staffId: staff.id,
-        rank: index + 1,
-        sentAt: null,
-        respondedAt: null,
-        response: null,
-        confirmedAt: null,
-        token: ""
-      };
-      offer.token = makeToken(db2.secret, db2.business.id, shift.id, staff.id);
-      db2.offers.push(offer);
-    }
-    offer.rank = index + 1;
-    offer.sentAt = offer.sentAt ?? nowIso();
-    sent += 1;
-  }
-  if (shift.status === "draft" || shift.status === "expired") shift.status = "offered";
+  if (ANSWERED.includes(shift.status)) throw new Error("This shift already has its answer.");
+  shift.status = "offered";
   shift.createdAt = nowIso();
   syncStatus(db2, shift);
-  return { shift, sent };
+  return shiftDetail(db2, shift.id);
 }
 function respond(db2, shiftId, staffId, response) {
   expireStale(db2);
@@ -1918,12 +1887,14 @@ function badPassword(res, password) {
   return false;
 }
 async function api(req, res, pathname) {
-  let db2 = await ready();
+  const db2 = await ready();
   const method = req.method ?? "GET";
   if (WRITE_METHODS.has(method)) {
     if (isCrossSite(req)) {
-      console.warn(`[salo] refused a write from ${req.headers.origin ?? "no origin"} for ${req.headers.host ?? "no host"}`);
-      return json(res, 403, { error: "This request came from another site." });
+      const from = req.headers.origin ?? "no origin";
+      const host = req.headers.host ?? "no host";
+      console.warn(`[salo] refused a write from ${from} for ${host} (build ${VERSION})`);
+      return json(res, 403, { error: `This request came from another site. (build ${VERSION})` });
     }
     if (!await hasJsonBody(req)) return json(res, 415, { error: "These requests must be JSON." });
   }
@@ -2052,16 +2023,10 @@ async function api(req, res, pathname) {
     if (method === "GET" && parts.length === 2) {
       return json(res, 200, shiftDetail(store(), id));
     }
-    if (method === "POST" && parts[2] === "offers") {
-      await readBody(req);
-      const result = sendOffers(store(), id);
+    if (method === "POST" && parts[2] === "open") {
+      const detail = openShift(store(), id);
       await persist();
-      return json(res, 200, { ...result, detail: shiftDetail(store(), id) });
-    }
-    if (method === "POST" && parts[2] === "resend") {
-      const result = sendOffers(store(), id, { onlyPending: true });
-      await persist();
-      return json(res, 200, { ...result, detail: shiftDetail(store(), id) });
+      return json(res, 200, detail);
     }
     if (method === "POST" && parts[2] === "confirm") {
       const body = await readBody(req);
@@ -2125,10 +2090,6 @@ async function api(req, res, pathname) {
     await persist();
     return json(res, 200, { business, state: state(db2) });
   }
-  if (pathname === "/api/reset" && method === "POST") {
-    db2 = await resetDb(db2);
-    return json(res, 200, state(db2));
-  }
   if (pathname === "/api/logs/prune" && method === "POST") {
     const body = await readBody(req);
     const removed = deleteOldLogs(store(), Number(body.days));
@@ -2185,7 +2146,7 @@ async function handler(req, res) {
   try {
     if (!hostAllowed(req)) {
       res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" });
-      res.end("Forbidden host");
+      res.end(`Forbidden host (build ${VERSION})`);
       return;
     }
     const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
