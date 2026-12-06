@@ -52,11 +52,6 @@ export default function Settings() {
 
   const removeHoliday = (date: string) => run(() => api.deleteHoliday(date), t('common.deleted'));
 
-  const reset = async () => {
-    if (!window.confirm(t('set.resetConfirm'))) return;
-    if (await run(() => api.reset(), t('common.saved'))) go('/');
-  };
-
   const switchTo = async (id: string) => {
     if (await run(() => api.switchBusiness(id))) go('/');
   };
@@ -239,9 +234,6 @@ export default function Settings() {
 
       <div className="card stack-sm">
         <span className="h3">{t('set.danger')}</span>
-        <Btn variant="ghost" onClick={() => void reset()} disabled={busy}>
-          {t('set.reset')}
-        </Btn>
         {deleteWait === null ? (
           <Btn variant="danger" onClick={() => setDeleteWait(5)}>
             {t('biz.delete')}

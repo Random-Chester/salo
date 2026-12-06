@@ -17,7 +17,16 @@ interface Draft {
   active: boolean;
 }
 
-const EMPTY: Draft = { id: null, name: '', mobile: '', rate: '', restDay: null, roles: [], unavailableWeekdays: [], active: true };
+const EMPTY: Draft = {
+  id: null,
+  name: '',
+  mobile: '',
+  rate: '',
+  restDay: null,
+  roles: [],
+  unavailableWeekdays: [],
+  active: true,
+};
 
 export default function StaffScreen() {
   const { state, applyState, toast } = useApp();

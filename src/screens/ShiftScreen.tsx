@@ -42,13 +42,13 @@ export default function ShiftScreen({ shiftId }: { shiftId: string }) {
     return () => window.clearInterval(timer);
   }, [status, load]);
 
-  const send = async () => {
+  /** Open the group link: a draft or expired shift takes answers, and its window restarts. */
+  const open = async () => {
     if (!detail) return;
     setBusy(true);
     setError(null);
     try {
-      const res = await api.sendOffers(detail.shift.id);
-      setDetail(res.detail);
+      setDetail(await api.openShift(detail.shift.id));
       await reload();
       toast(t('common.saved'));
     } catch (err) {
@@ -66,22 +66,6 @@ export default function ShiftScreen({ shiftId }: { shiftId: string }) {
       const next = await api.confirm(detail.shift.id, offerId);
       setDetail(next);
       await reload();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t('common.error'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const resend = async () => {
-    if (!detail) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await api.resend(detail.shift.id);
-      setDetail(res.detail);
-      await reload();
-      toast(t('common.saved'));
     } catch (err) {
       setError(err instanceof Error ? err.message : t('common.error'));
     } finally {
@@ -117,7 +101,6 @@ export default function ShiftScreen({ shiftId }: { shiftId: string }) {
   const { shift, offers, rank } = detail;
   const isDraft = shift.status === 'draft';
   const minutesLeft = Math.max(0, EXPIRY_MINUTES - minutesSince(shift.createdAt));
-  const pending = offers.filter((o) => !o.response);
   // Every yes that covers a slot, not just the first: a two-slot shift is two people.
   const coveringNames = offers.filter((o) => o.covering).map((o) => o.staffName);
   const coveringLabel =
@@ -199,10 +182,10 @@ export default function ShiftScreen({ shiftId }: { shiftId: string }) {
 
           {error && <div className="error-text">{error}</div>}
 
-          <Btn variant="accent" size="lg" block onClick={() => void send()} disabled={busy || rank.length === 0}>
-            {busy ? t('common.loading') : t('ask.sendLinks')}
+          <Btn variant="accent" size="lg" block onClick={() => void open()} disabled={busy || rank.length === 0}>
+            {busy ? t('common.loading') : t('ask.open')}
           </Btn>
-          <span className="tiny">{t('ask.sharedNote')}</span>
+          <span className="tiny">{t('ask.openNote')}</span>
         </>
       ) : (
         <>
@@ -262,9 +245,9 @@ export default function ShiftScreen({ shiftId }: { shiftId: string }) {
 
           {shift.status !== 'closed' && (
             <div className="row" style={{ gap: 8 }}>
-              {(shift.status === 'offered' || shift.status === 'expired') && (
-                <Btn variant="ghost" className="btn-half" onClick={() => void resend()} disabled={busy || pending.length === 0}>
-                  {t('live.resend')}
+              {shift.status === 'expired' && (
+                <Btn variant="ghost" className="btn-half" onClick={() => void open()} disabled={busy}>
+                  {t('live.reopen')}
                 </Btn>
               )}
               <Btn variant="ghost" className="btn-half" onClick={() => void close()} disabled={busy}>
@@ -281,6 +264,7 @@ export default function ShiftScreen({ shiftId }: { shiftId: string }) {
           {error && <div className="error-text">{error}</div>}
         </>
       )}
+
     </div>
   );
 }
