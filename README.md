@@ -138,7 +138,7 @@ business profile is editable from Settings → Business or `#/setup`.
 ```bash
 npm run typecheck   # tsc --noEmit, strict
 npm run lint        # eslint, type-aware
-npm test            # 126 tests: peso math, gate, HTTP guards, board storage, deploy guard, auth, reset
+npm test            # 127 tests: peso math, gate, HTTP guards, board storage, deploy guard, auth, reset
 npm run build       # site bundle + the committed Vercel function; `npm start` serves dist/ + the API on :8787
 ```
 
@@ -206,7 +206,7 @@ instances that save at the same moment are last-write-wins — exactly like two 
   list to delete from.
 - **Installable, not offline.** The manifest lets the owner add it to a home screen, but there is no
   service worker, so the board needs a connection.
-- **No end-to-end or accessibility testing.** Verification is 126 unit and HTTP-level tests plus
+- **No end-to-end or accessibility testing.** Verification is 127 unit and HTTP-level tests plus
   manual click-throughs, not a browser suite or a screen-reader pass.
 - **Two dev-only dependency advisories.** `npm audit` reports one moderate and one high against
   Vite's bundled dev server; `npm audit --omit=dev` is clean, and the fix is the Vite 6 major
