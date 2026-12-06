@@ -5,6 +5,7 @@ import { DEFAULT_HOLIDAYS } from '../src/lib/ph.ts';
 import { computeWithPolicy, dateKey, holidayMap, RULES_VERSION } from '../src/lib/rules.ts';
 import { makeToken, readToken } from './tokens.ts';
 import { fileStorage, kvStorage, type BoardStorage } from './board-storage.ts';
+import { VERSION } from '../src/lib/version.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 /** Tests point this at a throwaway file so they never touch the owner's board. */
@@ -14,7 +15,7 @@ const FILE = process.env.SALO_DATA_FILE ? path.resolve(process.env.SALO_DATA_FIL
 export class MissingBoardStorage extends Error {
   constructor() {
     super(
-      'This deployment has no durable board storage: connect an Upstash Redis database to the project, set KV_REST_API_URL and KV_REST_API_TOKEN, then redeploy. Salo stopped here instead of keeping the board in a file that the next cold start would replace with demo data. (build dev)'
+      'This deployment has no durable board storage: connect an Upstash Redis database to the project, set KV_REST_API_URL and KV_REST_API_TOKEN, then redeploy. Salo stopped here instead of keeping the board in a file that the next cold start would replace with demo data. (build ${VERSION})'
     );
     this.name = 'MissingBoardStorage';
   }
