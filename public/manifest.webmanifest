@@ -1,0 +1,13 @@
+{
+  "name": "Salo — who will cover?",
+  "short_name": "Salo",
+  "description": "Shift coverage for small businesses.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FBF5EC",
+  "theme_color": "#0E5C4A",
+  "lang": "en",
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
